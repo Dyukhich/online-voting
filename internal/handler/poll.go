@@ -16,10 +16,12 @@ type PollHandler struct {
 	store storage.PollStore
 }
 
+// NewPollHandler создаёт новый экземпляр обработчика опросов.
 func NewPollHandler(store storage.PollStore) *PollHandler {
 	return &PollHandler{store: store}
 }
 
+// RegisterRoutes регистрирует маршруты REST API в стандартном http.ServeMux (Go 1.22+).
 func (h *PollHandler) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/polls", h.ListPolls)
 	mux.HandleFunc("GET /api/polls/{id}", h.GetPoll)
@@ -42,8 +44,9 @@ func (h *PollHandler) GetPoll(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	voterID := r.URL.Query().Get("voter_id")
 
-	poll, err := h.store.GetPoll(id)
+	poll, err := h.store.GetPoll(id, voterID)
 	if errors.Is(err, storage.ErrPollNotFound) {
 		writeError(w, http.StatusNotFound, "Опрос не найден")
 		return
@@ -92,14 +95,23 @@ func (h *PollHandler) CastVote(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	req.VoterID = strings.TrimSpace(req.VoterID)
 	if req.OptionID <= 0 {
 		writeError(w, http.StatusBadRequest, "Необходимо выбрать вариант ответа")
 		return
 	}
+	if req.VoterID == "" {
+		writeError(w, http.StatusBadRequest, "Отсутствует идентификатор участника голосования (voter_id)")
+		return
+	}
 
-	results, err := h.store.CastVote(pollID, req.OptionID)
+	results, err := h.store.CastVote(pollID, req.OptionID, req.VoterID)
 	if errors.Is(err, storage.ErrPollNotFound) {
 		writeError(w, http.StatusNotFound, "Опрос не найден")
+		return
+	}
+	if errors.Is(err, storage.ErrAlreadyVoted) {
+		writeError(w, http.StatusConflict, "Вы уже проголосовали в этом опросе")
 		return
 	}
 	if err != nil {
