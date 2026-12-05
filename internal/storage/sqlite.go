@@ -4,22 +4,25 @@ import (
 	"database/sql"
 	"errors"
 	"math"
+	"strings"
 
 	"online-voting/internal/model"
 	_ "modernc.org/sqlite"
 )
 
 var (
-	ErrPollNotFound = errors.New("опрос не найден")
+	ErrPollNotFound   = errors.New("опрос не найден")
+	ErrOptionNotFound = errors.New("вариант ответа не найден для данного опроса")
+	ErrAlreadyVoted   = errors.New("вы уже голосовали в этом опросе")
 )
 
 // PollStore определяет интерфейс хранилища опросов и голосов.
 type PollStore interface {
 	ListPolls() ([]model.PollSummary, error)
-	GetPoll(id int64) (*model.PollDetail, error)
+	GetPoll(id int64, voterID string) (*model.PollDetail, error)
 	GetResults(id int64) (*model.PollResults, error)
 	CreatePoll(req model.CreatePollRequest) (*model.PollDetail, error)
-	CastVote(pollID, optionID int64) (*model.PollResults, error)
+	CastVote(pollID, optionID int64, voterID string) (*model.PollResults, error)
 	Close() error
 }
 
@@ -38,6 +41,7 @@ func NewSQLiteStore(dsn string) (*SQLiteStore, error) {
 		db.Close()
 		return nil, err
 	}
+	// Ограничение до одного соединения для надёжной работы транзакций и :memory: БД
 	db.SetMaxOpenConns(1)
 
 	if _, err := db.Exec("PRAGMA foreign_keys = ON;"); err != nil {
@@ -75,6 +79,15 @@ func (s *SQLiteStore) initSchema() error {
 		poll_id     INTEGER NOT NULL REFERENCES polls(id) ON DELETE CASCADE,
 		text        TEXT    NOT NULL,
 		votes_count INTEGER NOT NULL DEFAULT 0
+	);
+
+	CREATE TABLE IF NOT EXISTS votes (
+		id         INTEGER PRIMARY KEY AUTOINCREMENT,
+		poll_id    INTEGER  NOT NULL REFERENCES polls(id) ON DELETE CASCADE,
+		option_id  INTEGER  NOT NULL REFERENCES options(id) ON DELETE CASCADE,
+		voter_id   TEXT     NOT NULL,
+		created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+		UNIQUE(poll_id, voter_id)
 	);`
 	_, err := s.db.Exec(schema)
 	return err
@@ -156,6 +169,7 @@ func (s *SQLiteStore) seedIfEmpty() error {
 	return tx.Commit()
 }
 
+// ListPolls возвращает перечень всех опросов с суммой голосов и числом вариантов.
 func (s *SQLiteStore) ListPolls() ([]model.PollSummary, error) {
 	const q = `
 	SELECT
@@ -186,7 +200,8 @@ func (s *SQLiteStore) ListPolls() ([]model.PollSummary, error) {
 	return list, rows.Err()
 }
 
-func (s *SQLiteStore) GetPoll(id int64) (*model.PollDetail, error) {
+// GetPoll возвращает вопрос, варианты ответа с процентами и флаг голосования для данного voterID.
+func (s *SQLiteStore) GetPoll(id int64, voterID string) (*model.PollDetail, error) {
 	var detail model.PollDetail
 	err := s.db.QueryRow("SELECT id, question, description FROM polls WHERE id = ?", id).
 		Scan(&detail.ID, &detail.Question, &detail.Description)
@@ -203,9 +218,24 @@ func (s *SQLiteStore) GetPoll(id int64) (*model.PollDetail, error) {
 	}
 	detail.Options = opts
 	detail.TotalVotes = total
+
+	voterID = strings.TrimSpace(voterID)
+	if voterID != "" {
+		var votedOpt int64
+		err := s.db.QueryRow("SELECT option_id FROM votes WHERE poll_id = ? AND voter_id = ?", id, voterID).
+			Scan(&votedOpt)
+		if err == nil {
+			detail.HasVoted = true
+			detail.VotedOptionID = &votedOpt
+		} else if !errors.Is(err, sql.ErrNoRows) {
+			return nil, err
+		}
+	}
+
 	return &detail, nil
 }
 
+// GetResults возвращает актуальные результаты голосования (голоса и проценты).
 func (s *SQLiteStore) GetResults(id int64) (*model.PollResults, error) {
 	var res model.PollResults
 	err := s.db.QueryRow("SELECT id, question FROM polls WHERE id = ?", id).
@@ -226,6 +256,7 @@ func (s *SQLiteStore) GetResults(id int64) (*model.PollResults, error) {
 	return &res, nil
 }
 
+// CreatePoll создаёт новый опрос и его варианты в рамках одной транзакции.
 func (s *SQLiteStore) CreatePoll(req model.CreatePollRequest) (*model.PollDetail, error) {
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -251,18 +282,39 @@ func (s *SQLiteStore) CreatePoll(req model.CreatePollRequest) (*model.PollDetail
 	if err := tx.Commit(); err != nil {
 		return nil, err
 	}
-	return s.GetPoll(pollID)
+	return s.GetPoll(pollID, "")
 }
 
-func (s *SQLiteStore) CastVote(pollID, optionID int64) (*model.PollResults, error) {
+// CastVote атомарно регистрирует голос пользователя и увеличивает счётчик выбранного варианта.
+func (s *SQLiteStore) CastVote(pollID, optionID int64, voterID string) (*model.PollResults, error) {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	// 1. Проверяем существование опроса
 	var exists int
-	if err := s.db.QueryRow("SELECT 1 FROM polls WHERE id = ?", pollID).Scan(&exists); errors.Is(err, sql.ErrNoRows) {
+	if err := tx.QueryRow("SELECT 1 FROM polls WHERE id = ?", pollID).Scan(&exists); errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrPollNotFound
 	} else if err != nil {
 		return nil, err
 	}
 
-	if _, err := s.db.Exec("UPDATE options SET votes_count = votes_count + 1 WHERE id = ?", optionID); err != nil {
+	// 3. Фиксируем факт голосования (UNIQUE(poll_id, voter_id) защищает от повторного голоса)
+	if _, err := tx.Exec("INSERT INTO votes (poll_id, option_id, voter_id) VALUES (?, ?, ?)", pollID, optionID, voterID); err != nil {
+		if strings.Contains(strings.ToLower(err.Error()), "unique") {
+			return nil, ErrAlreadyVoted
+		}
+		return nil, err
+	}
+
+	// 4. Атомарно увеличиваем счётчик голосов
+	if _, err := tx.Exec("UPDATE options SET votes_count = votes_count + 1 WHERE id = ?", optionID); err != nil {
+		return nil, err
+	}
+
+	if err := tx.Commit(); err != nil {
 		return nil, err
 	}
 	return s.GetResults(pollID)

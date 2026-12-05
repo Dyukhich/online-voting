@@ -1,4 +1,16 @@
 // Клиентский модуль взаимодействия с REST API «Онлайн-голосование»
+function getOrCreateVoterId() {
+  const key = "online_voting_voter_id";
+  let id = localStorage.getItem(key);
+  if (!id) {
+    id = (crypto.randomUUID && crypto.randomUUID()) || `voter-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    localStorage.setItem(key, id);
+  }
+  return id;
+}
+
+const VOTER_ID = getOrCreateVoterId();
+
 const ApiClient = {
   async request(url, options = {}) {
     const response = await fetch(url, {
@@ -17,7 +29,7 @@ const ApiClient = {
   },
 
   getPoll(id) {
-    return this.request(`/api/polls/${id}`);
+    return this.request(`/api/polls/${id}?voter_id=${encodeURIComponent(VOTER_ID)}`);
   },
 
   getResults(id) {
@@ -27,7 +39,7 @@ const ApiClient = {
   castVote(pollId, optionId) {
     return this.request(`/api/polls/${pollId}/vote`, {
       method: "POST",
-      body: JSON.stringify({ option_id: Number(optionId) }),
+      body: JSON.stringify({ option_id: Number(optionId), voter_id: VOTER_ID }),
     });
   },
 
@@ -111,7 +123,7 @@ async function openPoll(id) {
   try {
     const poll = await ApiClient.getPoll(id);
     state.currentPoll = poll;
-    state.showResultsOnly = false;
+    state.showResultsOnly = poll.has_voted;
     renderPollDetail();
     pollsListView.classList.add("hidden");
     pollDetailView.classList.remove("hidden");
@@ -151,10 +163,14 @@ function renderPollDetail(feedbackMessage = "", feedbackType = "info") {
       ${p.options
         .map((opt) => {
           const isLeader = maxVotes > 0 && opt.votes_count === maxVotes;
+          const isMyChoice = p.voted_option_id === opt.id;
           return `
           <div class="result-item">
             <div class="result-row-top">
-              <span>${escapeHtml(opt.text)}</span>
+              <span>
+                ${escapeHtml(opt.text)}
+                ${isMyChoice ? '<span class="result-voted-tag">Ваш выбор</span>' : ""}
+              </span>
               <span>${opt.votes_count} (${opt.percentage}%)</span>
             </div>
             <div class="bar-track">
@@ -168,6 +184,7 @@ function renderPollDetail(feedbackMessage = "", feedbackType = "info") {
       <strong>Всего проголосовало: ${p.total_votes}</strong>
       <div>
         <button type="button" id="refreshResultsBtn" class="btn btn-ghost">Обновить результаты</button>
+        ${!p.has_voted ? '<button type="button" id="backToVoteBtn" class="btn btn-primary">Перейти к голосованию</button>' : ""}
       </div>
     </div>`;
 
@@ -187,6 +204,8 @@ function renderPollDetail(feedbackMessage = "", feedbackType = "info") {
         const res = await ApiClient.castVote(p.id, selected.value);
         state.currentPoll.options = res.options;
         state.currentPoll.total_votes = res.total_votes;
+        state.currentPoll.has_voted = true;
+        state.currentPoll.voted_option_id = Number(selected.value);
         state.showResultsOnly = true;
         renderPollDetail("Ваш голос успешно учтён!", "success");
       } catch (err) {
@@ -223,6 +242,14 @@ function renderPollDetail(feedbackMessage = "", feedbackType = "info") {
       }
     });
   }
+
+  const backToVoteBtn = document.getElementById("backToVoteBtn");
+  if (backToVoteBtn) {
+    backToVoteBtn.addEventListener("click", () => {
+          state.showResultsOnly = false;
+      renderPollDetail();
+    });
+  }
 }
 
 document.getElementById("backToListBtn").addEventListener("click", () => {
@@ -233,6 +260,7 @@ document.getElementById("backToListBtn").addEventListener("click", () => {
 
 document.getElementById("refreshListBtn").addEventListener("click", loadPollsList);
 
+// --- Создание нового опроса ---
 function addOptionInput(placeholder = "Вариант ответа") {
   if (optionsContainer.children.length >= 10) return;
   const row = document.createElement("div");
@@ -289,4 +317,5 @@ createPollForm.addEventListener("submit", async (e) => {
   }
 });
 
+// Первичная загрузка
 loadPollsList();

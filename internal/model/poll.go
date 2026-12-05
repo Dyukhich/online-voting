@@ -18,13 +18,15 @@ type PollSummary struct {
 	TotalVotes   int    `json:"total_votes"`
 }
 
-// PollDetail — полная информация об опросе с вариантами ответа.
+// PollDetail — полная информация об опросе с вариантами и статусом голосования клиента.
 type PollDetail struct {
-	ID          int64    `json:"id"`
-	Question    string   `json:"question"`
-	Description string   `json:"description"`
-	Options     []Option `json:"options"`
-	TotalVotes  int      `json:"total_votes"`
+	ID            int64    `json:"id"`
+	Question      string   `json:"question"`
+	Description   string   `json:"description"`
+	Options       []Option `json:"options"`
+	TotalVotes    int      `json:"total_votes"`
+	HasVoted      bool     `json:"has_voted"`
+	VotedOptionID *int64   `json:"voted_option_id,omitempty"`
 }
 
 // PollResults — результаты голосования по конкретному опросу.
@@ -44,5 +46,6 @@ type CreatePollRequest struct {
 
 // VoteRequest — тело запроса POST /api/polls/{id}/vote.
 type VoteRequest struct {
-	OptionID int64 `json:"option_id"`
+	OptionID int64  `json:"option_id"`
+	VoterID  string `json:"voter_id"`
 }
