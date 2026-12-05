@@ -341,9 +341,14 @@ func (s *SQLiteStore) loadOptions(pollID int64) ([]model.Option, int, error) {
 		return nil, 0, err
 	}
 
+	// Безопасный расчёт процентов (защита от деления на ноль при total == 0)
 	for i := range opts {
-		pct := (float64(opts[i].VotesCount) / float64(total)) * 100.0
-		opts[i].Percentage = math.Round(pct*10) / 10
+		if total > 0 {
+			pct := (float64(opts[i].VotesCount) / float64(total)) * 100.0
+			opts[i].Percentage = math.Round(pct*10) / 10
+		} else {
+			opts[i].Percentage = 0.0
+		}
 	}
 	return opts, total, nil
 }
