@@ -301,6 +301,14 @@ func (s *SQLiteStore) CastVote(pollID, optionID int64, voterID string) (*model.P
 		return nil, err
 	}
 
+	// 2. Проверяем принадлежность варианта ответа данному опросу
+	var optExists int
+	if err := tx.QueryRow("SELECT 1 FROM options WHERE id = ? AND poll_id = ?", optionID, pollID).Scan(&optExists); errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrOptionNotFound
+	} else if err != nil {
+		return nil, err
+	}
+
 	// 3. Фиксируем факт голосования (UNIQUE(poll_id, voter_id) защищает от повторного голоса)
 	if _, err := tx.Exec("INSERT INTO votes (poll_id, option_id, voter_id) VALUES (?, ?, ?)", pollID, optionID, voterID); err != nil {
 		if strings.Contains(strings.ToLower(err.Error()), "unique") {
