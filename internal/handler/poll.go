@@ -110,6 +110,10 @@ func (h *PollHandler) CastVote(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "Опрос не найден")
 		return
 	}
+	if errors.Is(err, storage.ErrOptionNotFound) {
+		writeError(w, http.StatusBadRequest, "Указанный вариант ответа не принадлежит этому опросу")
+		return
+	}
 	if errors.Is(err, storage.ErrAlreadyVoted) {
 		writeError(w, http.StatusConflict, "Вы уже проголосовали в этом опросе")
 		return
