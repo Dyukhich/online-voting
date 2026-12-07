@@ -54,6 +54,8 @@ const ApiClient = {
 const state = {
   currentPoll: null,
   showResultsOnly: false,
+  projectorMode: false,
+  projectorTimer: null,
 };
 
 const pollsListView = document.getElementById("pollsListView");
@@ -82,6 +84,38 @@ function showBanner(el, msg, type = "info") {
 
 function hideBanner(el) {
   el.className = "banner hidden";
+}
+
+function stopProjectorMode() {
+  state.projectorMode = false;
+  if (state.projectorTimer) {
+    clearInterval(state.projectorTimer);
+    state.projectorTimer = null;
+  }
+  document.body.classList.remove("projector-mode");
+}
+
+function toggleProjectorMode() {
+  if (state.projectorMode) {
+    stopProjectorMode();
+    renderPollDetail();
+    return;
+  }
+  state.projectorMode = true;
+  document.body.classList.add("projector-mode");
+  renderPollDetail("Режим проектора включён: результаты обновляются каждые 3 сек.", "info");
+
+  state.projectorTimer = setInterval(async () => {
+    if (!state.currentPoll || !state.projectorMode) return;
+    try {
+      const res = await ApiClient.getResults(state.currentPoll.id);
+      state.currentPoll.options = res.options;
+      state.currentPoll.total_votes = res.total_votes;
+      renderPollDetail("Режим проектора: автообновление каждые 3 сек.", "info");
+    } catch (_) {
+      // Игнорируем разовый сбой сети, следующая попытка через 3 сек.
+    }
+  }, 3000);
 }
 
 async function loadPollsList() {
@@ -120,6 +154,7 @@ async function loadPollsList() {
 }
 
 async function openPoll(id) {
+  stopProjectorMode();
   try {
     const poll = await ApiClient.getPoll(id);
     state.currentPoll = poll;
@@ -182,9 +217,12 @@ function renderPollDetail(feedbackMessage = "", feedbackType = "info") {
     </div>
     <div class="detail-footer">
       <strong>Всего проголосовало: ${p.total_votes}</strong>
-      <div>
+      <div class="footer-actions">
+        <button type="button" id="projectorBtn" class="btn btn-success">
+          ${state.projectorMode ? "Выйти из режима проектора" : "Режим проектора (Live)"}
+        </button>
         <button type="button" id="refreshResultsBtn" class="btn btn-ghost">Обновить результаты</button>
-        ${!p.has_voted ? '<button type="button" id="backToVoteBtn" class="btn btn-primary">Перейти к голосованию</button>' : ""}
+        ${!p.has_voted && !state.projectorMode ? '<button type="button" id="backToVoteBtn" class="btn btn-primary">Перейти к голосованию</button>' : ""}
       </div>
     </div>`;
 
@@ -229,6 +267,11 @@ function renderPollDetail(feedbackMessage = "", feedbackType = "info") {
     });
   }
 
+  const projectorBtn = document.getElementById("projectorBtn");
+  if (projectorBtn) {
+    projectorBtn.addEventListener("click", toggleProjectorMode);
+  }
+
   const refreshResultsBtn = document.getElementById("refreshResultsBtn");
   if (refreshResultsBtn) {
     refreshResultsBtn.addEventListener("click", async () => {
@@ -246,13 +289,15 @@ function renderPollDetail(feedbackMessage = "", feedbackType = "info") {
   const backToVoteBtn = document.getElementById("backToVoteBtn");
   if (backToVoteBtn) {
     backToVoteBtn.addEventListener("click", () => {
-          state.showResultsOnly = false;
+      stopProjectorMode();
+      state.showResultsOnly = false;
       renderPollDetail();
     });
   }
 }
 
 document.getElementById("backToListBtn").addEventListener("click", () => {
+  stopProjectorMode();
   pollDetailView.classList.add("hidden");
   pollsListView.classList.remove("hidden");
   loadPollsList();

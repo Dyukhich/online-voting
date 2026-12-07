@@ -382,3 +382,44 @@ body {
   gap: 10px;
   margin-top: 16px;
 }
+
+.footer-actions {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.btn-success:hover {
+  background: #15803d;
+}
+
+/* Режим проектора (Live-демонстрация на экране аудитории) */
+body.projector-mode .app-header,
+body.projector-mode #backToListBtn {
+  display: none;
+}
+
+body.projector-mode .container {
+  max-width: 1200px;
+  padding-top: 28px;
+}
+
+body.projector-mode .detail-card {
+  padding: 36px;
+}
+
+body.projector-mode .detail-card h2 {
+  font-size: 2.2rem;
+}
+
+body.projector-mode .detail-sub {
+  font-size: 1.15rem;
+}
+
+body.projector-mode .result-row-top {
+  font-size: 1.45rem;
+}
+
+body.projector-mode .bar-track {
+  height: 28px;
+}
