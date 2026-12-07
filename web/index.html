@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Онлайн-голосование — Система опросов</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="app-header">
+    <div class="container header-inner">
+      <div>
+        <h1>Онлайн-голосование</h1>
+        <p class="subtitle">Система простых опросов и мгновенного подсчёта голосов</p>
+      </div>
+      <button id="openCreateModalBtn" class="btn btn-primary">+ Создать опрос</button>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- Экран 1: Список опросов -->
+    <section id="pollsListView">
+      <div class="section-head">
+        <h2>Активные опросы</h2>
+        <button id="refreshListBtn" class="btn btn-ghost">Обновить список</button>
+      </div>
+      <div id="listBanner" class="banner hidden"></div>
+      <div id="pollsGrid" class="polls-grid"></div>
+    </section>
+
+    <!-- Экран 2: Голосование и результаты -->
+    <section id="pollDetailView" class="hidden">
+      <button id="backToListBtn" class="btn-link">← Назад ко всем опросам</button>
+      <div id="pollDetailCard" class="detail-card"></div>
+    </section>
+  </main>
+
+  <!-- Экран 3: Модальное окно создания опроса -->
+  <div id="createModal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop"></div>
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2>Создание нового опроса</h2>
+        <button id="closeCreateModalBtn" class="icon-btn" aria-label="Закрыть">✕</button>
+      </div>
+      <form id="createPollForm">
+        <div class="form-group">
+          <label for="questionInput">Вопрос голосования *</label>
+          <input
+            id="questionInput"
+            name="question"
+            type="text"
+            required
+            maxlength="200"
+            placeholder="Например, Какой язык программирования вам больше нравится?"
+          />
+        </div>
+        <div class="form-group">
+          <label for="descriptionInput">Краткое описание (необязательно)</label>
+          <input
+            id="descriptionInput"
+            name="description"
+            type="text"
+            placeholder="Уточнение контекста опроса..."
+          />
+        </div>
+
+        <div class="form-group">
+          <label>Варианты ответа (от 2 до 10) *</label>
+          <div id="optionsContainer" class="options-inputs"></div>
+          <button type="button" id="addOptionFieldBtn" class="btn btn-ghost btn-sm">+ Добавить вариант</button>
+        </div>
+
+        <div id="createFormError" class="banner banner-error hidden"></div>
+
+        <div class="modal-actions">
+          <button type="button" id="cancelCreateBtn" class="btn btn-ghost">Отмена</button>
+          <button type="submit" class="btn btn-primary">Создать опрос</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
