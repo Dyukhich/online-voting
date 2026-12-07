@@ -242,3 +242,38 @@ func TestGetResultsExactPercentages(t *testing.T) {
 		t.Errorf("для Python (12/30) ожидалось 40.0%%, получено %.1f%%", res.Options[1].Percentage)
 	}
 }
+
+func TestReliability1000Requests(t *testing.T) {
+	mux, cleanup := setupTestServer(t)
+	defer cleanup()
+
+	const totalRequests = 1000
+	failures := 0
+
+	for i := 0; i < totalRequests; i++ {
+		var req *http.Request
+		switch i % 3 {
+		case 0:
+			req = httptest.NewRequest(http.MethodGet, "/api/polls", nil)
+		case 1:
+			body := fmt.Sprintf(`{"option_id": %d, "voter_id": "load-voter-%d"}`, (i%4)+1, i)
+			req = httptest.NewRequest(http.MethodPost, "/api/polls/1/vote", bytes.NewBufferString(body))
+			req.Header.Set("Content-Type", "application/json")
+		case 2:
+			req = httptest.NewRequest(http.MethodGet, "/api/polls/1/results", nil)
+		}
+
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, req)
+
+		if rec.Code >= http.StatusInternalServerError {
+			failures++
+		}
+	}
+
+	reliability := float64(totalRequests-failures) / float64(totalRequests) * 100.0
+	t.Logf("Выполнено %d запросов, отказов (5xx): %d, безотказность: %.2f%%", totalRequests, failures, reliability)
+	if reliability < 99.0 {
+		t.Fatalf("вероятность безотказной работы %.2f%% ниже требуемых 99%%", reliability)
+	}
+}
